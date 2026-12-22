@@ -1,0 +1,18 @@
+PAWELL VK + MAX 5.1.0 | Ubuntu
+Повторная установка
+1. Остановите действующий процесс бота. Если служба называется pawell-bot, используйте sudo systemctl stop pawell-bot
+2. Сохраните копию всей папки /opt/bot/pawell-bot в отдельном защищённом месте.
+3. Распакуйте архив в /opt/bot/pawell-bot. Сохраните .env, production.sqlite3 и сопутствующие файлы базы. Не заменяйте действующие настройки nginx и systemd.
+4. Убедитесь, что пользователь pawellbot может читать .env и писать в каталог базы.
+5. Если служба называется pawell-bot, выполните sudo systemctl start pawell-bot
+   Проверка: sudo journalctl -u pawell-bot -n 40 --no-pager
+   Для ручного запуска без systemd: cd /opt/bot/pawell-bot && /usr/bin/python3 -u production.py run
+   Запускайте только один экземпляр.
+6. Проверьте новое обращение со своего аккаунта, дополнение в MAX, ответ с подтверждением и закрытие.
+При сбое остановите бота и восстановите копию папки целиком.
+
+Для чистой установки нужны Python 3.11+, пользователь и группа pawellbot, каталог /opt/bot/pawell-bot с правом записи для pawellbot.
+Создайте .env из .env.example только при отсутствии .env. Заполните все поля, ограничьте права до 600. Для того же вебхука сохраните действующий секрет.
+Добавьте nginx-max-location.conf внутрь HTTPS server для домена бота. Проверьте sudo nginx -t и перезагрузите nginx. Адрес MAX_WEBHOOK_URL должен заканчиваться на /max.
+Шаблон pawell-bot.service скопируйте в /etc/systemd/system/, выполните sudo systemctl daemon-reload и sudo systemctl enable --now pawell-bot.
+Без старой базы не сохранятся привязки карточек, открытые обращения и паузы.

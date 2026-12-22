@@ -1,0 +1,7 @@
+[Unit]
+Description=Pawell periodic update
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+[Install]
+WantedBy=timers.target

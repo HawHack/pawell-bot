@@ -1,0 +1,15 @@
+*
+!*.py
+!Pawell-RAG.jsonl
+!.env.example
+!max-ca.pem
+!*.service
+!*.timer
+!*.sh
+!*.conf
+!README.md
+!INSTALL.txt
+!.gitignore
+!.github/
+!.github/workflows/
+!.github/workflows/check.yml

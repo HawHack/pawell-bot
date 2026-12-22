@@ -1,0 +1,20 @@
+[Unit]
+Description=Pawell.ru live VK and MAX support bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=pawellbot
+Group=pawellbot
+WorkingDirectory=/opt/bot/pawell-bot
+ExecStart=/usr/bin/python3 -u /opt/bot/pawell-bot/production.py run
+Environment=PYTHONUTF8=1
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=45
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
