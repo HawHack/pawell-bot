@@ -103,6 +103,7 @@ def webhook_handler(path, chat, secret, answer_callback):
                 return self.respond(404)
             supplied = self.headers.get("X-Max-Bot-Api-Secret", "")
             if not hmac.compare_digest(supplied.encode(), secret.encode()):
+                print("MAX POST /max: 403, проверьте секрет вебхука", flush=True)
                 return self.respond(403)
             try:
                 size = int(self.headers.get("Content-Length", "0"))
@@ -111,6 +112,8 @@ def webhook_handler(path, chat, secret, answer_callback):
                 update = json.loads(self.rfile.read(size))
                 if not isinstance(update, dict):
                     return self.respond(400)
+                if update.get("update_type") in ("message_created","message_callback"):
+                    print("MAX POST /max:", update["update_type"], flush=True)
                 answers = max_relay.store_events(path, chat, [update])
             except (ValueError, TypeError, AttributeError, KeyError):
                 return self.respond(400)
@@ -157,7 +160,7 @@ def main():
         if max_request(delivery, f"/chats/{delivery.max_chat}/members/me").get("is_admin") is not True:
             raise RuntimeError("Бот MAX должен быть администратором рабочего чата")
         server = vk.server(group)
-        print(f"ВК · {community['name']} · ID {group}. Доступ к MAX подтверждён.", flush=True)
+        print(f"PAWELL 5.1.1 · ВК · {community['name']} · ID {group}. Доступ к MAX подтверждён.", flush=True)
         if args.action == "check":
             return
         articles = bot.read_kb()

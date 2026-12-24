@@ -712,6 +712,8 @@ class Delivery:
                         "payload": f"resume:{item['case_id']}",
                     }]]},
                 }]
+                payload["attachments"][0]["payload"]["buttons"].append(
+                    [{"type":"callback","text":"Статус бота","payload":"bot:status"}])
             payload["text"] = body
             request = Request(MAX_URL + "?" + urlencode({"chat_id": self.max_chat,
                               "disable_link_preview": "true"}),
@@ -752,6 +754,14 @@ class Delivery:
                 }, ensure_ascii=False)
             request = Request("https://api.vk.com/method/messages.send", data=urlencode(params).encode())
             result = request_json(request)
+            error = result.get("error") or {}
+            code = error.get("error_code")
+            if ("keyboard" in params and "response" not in result and
+                    (code in (911, 912) or (code == 100 and "keyboard" in str(error.get("error_msg")).lower()))):
+                print(f"VK messages.send: код {code}, повтор без клавиатуры", flush=True)
+                del params["keyboard"]
+                params["message"] += "\n\nДля связи с сотрудником напишите «Позвать специалиста»."
+                result = request_json(Request(request.full_url, data=urlencode(params).encode()))
             if "response" not in result:
                 raise RuntimeError(f"VK API: {result.get('error', {}).get('error_code', '?')}")
 
@@ -848,6 +858,8 @@ def process_one(path, delivery):
         receipt = delivery.send(dict(item, introduce=True) if introduce else item)
     except (OSError, ValueError, RuntimeError, AttributeError, TypeError) as exc:
         # Do not log request URLs, API responses, credentials or customer text.
+        if re.fullmatch(r"VK API: (?:[0-9]{1,6}|\?)|HTTP [0-9]{3}", str(exc)):
+            print(f"Delivery #{item['id']} {item['channel']}: {exc}", flush=True)
         print(f"Delivery #{item['id']} {item['channel']} failed ({type(exc).__name__})", flush=True)
         with database(path) as db:
             db.execute("UPDATE outbox SET state='failed' WHERE id=?", (item["id"],))

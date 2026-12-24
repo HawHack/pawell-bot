@@ -21,6 +21,23 @@ class LocalTests(unittest.TestCase):
                 "object": {"message": {"id": number, "peer_id": 42, "from_id": 42,
                                        "text": message, **fields}}}
 
+    def test_keyboard_rejection(self):
+        from urllib.parse import parse_qs
+        d = bot.Delivery("test","5.199","test",-12)
+        for code in (911,912,100,901):
+            with patch("bot.request_json",side_effect=[{"error":{"error_code":code,"error_msg":"keyboard"}},{"response":23}]) as api:
+                item = dict(channel="vk",event=1,peer=42,body="Ответ")
+                if code == 901:
+                    with self.assertRaises(RuntimeError):
+                        d.send(item)
+                    self.assertEqual(api.call_count,1)
+                    continue
+                d.send(item)
+                a,b=[parse_qs(call.args[0].data.decode()) for call in api.call_args_list]
+                self.assertEqual(a["random_id"],b["random_id"])
+                self.assertNotIn("keyboard",b)
+                self.assertIn(bot.SPECIALIST,b["message"][0])
+
     def test_specialist_button_uses_selected_question_once(self):
         import json
         from urllib.parse import parse_qs

@@ -17,6 +17,19 @@ class Controls(unittest.TestCase):
                    timestamp=int(control.time.time()*1000), body=dict(mid=mid,text=cmd))
         max_relay.store_events(self.path,-12,[dict(update_type="message_created",message=msg)])
 
+    def test_status_button(self):
+        with bot.database(self.path) as db:
+            db.execute("insert into cases(peer,reason) values(3,'test')")
+            db.execute("insert into max_cards values(-12,'card',3,1)")
+        event=dict(update_type="message_callback", callback=dict(callback_id="abc",payload="bot:status",
+                   user=dict(is_bot=False,user_id=21)),message=dict(recipient=dict(chat_id=-12,chat_type="chat"),body=dict(mid="card")))
+        max_relay.store_events(self.path,-12,[event,event])
+        with bot.database(self.path) as db:
+            rows=db.execute("select channel,body from outbox").fetchall()
+            self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0][0],"max")
+            self.assertIn("PAWELL",rows[0][1])
+
     def test_pause(self):
         kb = bot.read_kb()
         bot.accept(self.path,kb,1,1,"Как заказать фото?",10)

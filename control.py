@@ -26,10 +26,16 @@ def command(db, chat, msg):
     body = msg.get("body") or {}
     mid = body.get("mid")
     cmd = (body.get("text") or "").strip().lower()
-    if (cmd not in ("/pause", "/resume", "/status", "/whoami") or msg.get("link")
-            or recipient.get("chat_id") != chat or recipient.get("chat_type") != "chat"
-            or sender.get("is_bot") is not False or type(actor) is not int or not mid):
+    if cmd not in ("/pause", "/resume", "/status", "/whoami"):
         return False
+    if (recipient.get("chat_id") != chat or recipient.get("chat_type", "chat") != "chat"
+            or sender.get("is_bot") is not False or type(actor) is not int or not mid):
+        print("MAX: команда отклонена по чату или отправителю", flush=True)
+        return True
+    if msg.get("link") and (msg["link"].get("type") != "reply" or cmd in ("/pause","/resume")):
+        print("MAX: отправьте команду отдельным сообщением", flush=True)
+        return True
+    print(f"MAX: получена команда {cmd}", flush=True)
     if not db.execute("INSERT OR IGNORE INTO team_commands VALUES (?)", (mid,)).rowcount:
         return True
     stamp = msg.get("timestamp")
@@ -50,7 +56,7 @@ def command(db, chat, msg):
         issues = problems()
         health = "Нет свежего подтверждения: " + ", ".join(issues) if issues else "ВК, очередь и API MAX на связи."
         count = db.execute("SELECT count(*) FROM cases WHERE open=1").fetchone()[0]
-        text = f"PAWELL · 5.1.0\n{mode}\n{health}\nОткрыто обращений: {count}\n/pause · /resume · /status"
+        text = f"PAWELL · 5.1.1\n{mode}\n{health}\nОткрыто обращений: {count}\n/pause · /resume · /status"
     bot.enqueue(db, 0, 0, "max", text)
     return True
 

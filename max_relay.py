@@ -50,6 +50,10 @@ def handle_button(db, chat_id, update):
                          WHERE chat_id=? AND mid=?""", (chat_id, mid)).fetchone()
     if not card:
         return None
+    if payload == "bot:status" and type(actor_id) is int:
+        control.command(db, chat_id, {"sender": actor, "recipient": recipient,
+            "body": {"mid": "status:" + callback_id, "text": "/status"}})
+        return callback_id, {"notification": "Статус запрошен"}
     if payload == f"reply:{card['id']}" and type(actor_id) is int:
         if not card["open"]:
             return callback_id, {"notification": "Обращение уже закрыто."}
