@@ -171,7 +171,7 @@ def main():
             raise ValueError("HEARTBEAT_URL")
         stop = threading.Event()
         handler = webhook_handler(DB, delivery.max_chat, secret, partial(max_relay.answer_callback, delivery))
-        with ThreadingHTTPServer(("127.0.0.1", 8081), handler) as http:
+        with ThreadingHTTPServer(("0.0.0.0", 8081), handler) as http:
             thread = threading.Thread(target=http.serve_forever, daemon=True)
             thread.start()
             try:
