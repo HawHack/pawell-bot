@@ -258,7 +258,7 @@ class LocalTests(unittest.TestCase):
         details = {}
         remaining = bot.update_lookup(details, "+899999999\n02.02.2026\nНовый талант\nМария Тестова")
         self.assertEqual(details, {"date": "02.02.2026", "event": "Новый талант", "athlete": "Мария Тестова"})
-        self.assertEqual(remaining, ("city", "email", "phone"))
+        self.assertEqual(remaining, ("email", "phone"))
 
     def test_status_reaches_vk(self):
         vk_local.handle_update(self.path, self.kb, 10, self.update(1, "Почему только видео?"))

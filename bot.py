@@ -101,8 +101,9 @@ LOOKUP_LABELS = {
     "routine": "Вид программы или снаряд",
     "order_number": "Номер заказа",
 }
-LOOKUP_REQUIRED = ("athlete", "date", "event", "city", "email", "phone")
-FORM_FIELDS = ("athlete", "parent", "date", "routine", "event", "city", "email", "phone", "order_number")
+LOOKUP_REQUIRED = ("athlete", "event", "email", "phone")
+SHORT_LABELS = dict(zip(LOOKUP_REQUIRED, ("ФИО гимнастки", "Мероприятие", "Почта", "Номер телефона")))
+LEGACY_FIELDS = ("athlete", "parent", "date", "routine", "event", "city", "email", "phone", "order_number")
 REFUND_REASON = "Возврат или отмена"
 DATE = re.compile(r"\b(?:\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|"
                   r"\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|"
@@ -121,18 +122,24 @@ def lookup_step(details):
     skipped = set(details.get("_skipped", []))
     return tuple(key for key in LOOKUP_REQUIRED if key not in details and (key == "athlete" or key not in skipped))
 
-def normalize_form(message):
+def normalize_form(message, expected=()):
     lines = message.splitlines()
-    numbered = re.compile(r"^\s*([1-9])[.)]\s+(.+)$")
-    if sum(bool(numbered.match(line)) for line in lines) < 2:
+    numbered = re.compile(r"^\s*([1-9])[.)](?:\s+|(?=[А-Яа-яЁёA-Za-z+]))(.+)$")
+    numbers = [int(m[1]) for line in lines if (m := numbered.match(line))]
+    if not numbers or (not expected and len(numbers)==1):
+        if len(lines) == 4 and EMAIL.search(lines[2]) and PHONE.search(lines[3]) and not any(":" in line for line in lines):
+            return "\n".join(f"{SHORT_LABELS[k]}: {v}" for k,v in zip(LOOKUP_REQUIRED,lines))
         return message
+    fields = expected or LOOKUP_REQUIRED
+    if max(numbers) > len(fields):
+        fields = LEGACY_FIELDS if max(numbers)>4 else LOOKUP_REQUIRED
     result = []
     for line in lines:
         match = numbered.match(line)
         if not match:
             result.append(line)
             continue
-        key = FORM_FIELDS[int(match[1]) - 1]
+        key = fields[int(match[1]) - 1]
         value = match[2].strip()
         if ":" in value or " — " in value:
             result.append(value)
@@ -142,7 +149,7 @@ def normalize_form(message):
 
 
 def update_lookup(details, message, expected=()):
-    message = normalize_form(message)
+    message = normalize_form(message, expected)
     original = details.pop("contact", "")
     for field, pattern in (("email", EMAIL), ("phone", PHONE)):
         match = pattern.search(message) or pattern.search(original)
@@ -179,7 +186,7 @@ def update_lookup(details, message, expected=()):
         "city": r"город",
         "routine": r"вид программы(?: или снаряд)?|снаряд|вид",
         "email": r"e-?mail(?: из заказа)?|почта",
-        "phone": r"телефон(?: из заказа)?",
+        "phone": r"телефон(?: из заказа)?|номер телефона",
         "order_number": r"номер заказа",
     }
     for field, label in labels.items():
@@ -236,14 +243,9 @@ def lookup_identity(message):
 
 
 def lookup_prompt(step):
-    fields = FORM_FIELDS if tuple(step) == LOOKUP_REQUIRED else step
-    lines = [f"{FORM_FIELDS.index(field) + 1}. {LOOKUP_LABELS[field]}:"
-             for field in fields]
-    for field in ("parent", "routine", "order_number"):
-        if field in fields:
-            lines[fields.index(field)] += " (если знаете)"
-    return ("Чтобы специалист нашёл вашу съёмку, заполните, пожалуйста, одним сообщением:\n"
-            + "\n".join(lines) + "\nЕсли чего-то не знаете, напишите «не знаю» рядом с этим полем.\nЧтобы выйти, напишите «Отменить анкету».")
+    lines = [f"{i}. {SHORT_LABELS[key]}:" for i,key in enumerate(step, 1)]
+    return ("Пришлите, пожалуйста, одним сообщением:\n\n" + "\n".join(lines)
+            + "\n\nУкажите контакты из заказа. Для отмены напишите «Отменить анкету».")
 
 
 def read_kb(path=KB):
@@ -560,8 +562,7 @@ def handle_message(db, articles, event, peer, message, group, attachments=False,
                 lookup["_skipped"] = sorted(set(lookup.get("_skipped", [])) | forgotten)
                 current = lookup_step(lookup)
         if current:
-            fields = tuple(field for field in FORM_FIELDS if field in current or field not in LOOKUP_REQUIRED)
-            prompt = lookup_prompt(current if opened else fields)
+            prompt = lookup_prompt(current)
             if "phone" in current and any(PHONE_LINE.fullmatch(line.strip()) and
                     not PHONE.fullmatch(line.strip()) for line in message.splitlines()):
                 prompt = "Похоже, в номере телефона не хватает цифр. " + prompt
@@ -803,7 +804,7 @@ def add_context(path, item, delivery):
         if not text or mid in (opening,item["event"],fields.get("_opening")) or text.casefold() in known:
             continue
         if message.get("out"):
-            if text in (ACK, UPDATE_ACK, HANDOFF_DELAY) or "заполните, пожалуйста, одним сообщением" in text:
+            if "Отменить анкету" in text or text in (ACK, UPDATE_ACK, HANDOFF_DELAY) or "заполните, пожалуйста, одним сообщением" in text:
                 continue
             short = text.removeprefix(INTRODUCTION).strip()
             author = "Эдипаш" if text in automatic or text.startswith(INTRODUCTION) else "Сотрудник"

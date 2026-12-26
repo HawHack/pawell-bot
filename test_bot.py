@@ -39,6 +39,21 @@ class PilotTests(unittest.TestCase):
         while bot.process_one(self.db, self.delivery):
             pass
 
+    def test_short_form_handoff(self):
+        self.push(1,"Хочу возврат")
+        self.drain()
+        self.assertIn("1. ФИО гимнастки:\n2. Мероприятие:\n3. Почта:\n4. Номер телефона:",self.delivery.sent[0]["body"])
+        self.push(2,"1. Тестова Анна\n2. Путь таланта\n3. test@example.test\n4. +79000000000")
+        self.drain()
+        self.assertEqual([x["channel"] for x in self.delivery.sent],["vk","max","vk"])
+        self.assertIn("Путь таланта",self.delivery.sent[1]["body"])
+
+    def test_four_lines(self):
+        d={}
+        self.assertFalse(bot.update_lookup(d,"Тестова Анна\nПуть таланта\ntest@example.test\n+79000000000"))
+        self.assertEqual(d["event"],"Путь таланта")
+        self.assertIn("1. Мероприятие:",bot.lookup_prompt(("event",)))
+
     def test_number_form(self):
         d = {}
         self.assertFalse(bot.update_lookup(d, "1. Петрова Анна\n2. Иванова Ольга\n3. 02.05.2025\n4. мяч\n5. Путь таланта\n6. Томск\n7. test@example.test\n8. +79001234567"))
@@ -46,7 +61,9 @@ class PilotTests(unittest.TestCase):
 
     def test_not_a_date(self):
         for text in ("+7 (900) 000-01-02", "31.02.2026"):
-            self.assertIn("date", bot.update_lookup({}, text))
+            details = {}
+            bot.update_lookup(details, text)
+            self.assertNotIn("date", details)
 
     def test_no_false_athlete(self):
         for text in ("Гимнастка не получила фото", "ФИО гимнастки: не знаю", "Гимнастка уже выступила"):
