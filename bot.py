@@ -399,6 +399,7 @@ def initialize(path):
     with database(path) as db:
         db.executescript("""
             PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS followup_batches(outbox_id INTEGER PRIMARY KEY, ready REAL);
             CREATE TABLE IF NOT EXISTS automation(id INTEGER PRIMARY KEY, paused INTEGER NOT NULL);
             INSERT OR IGNORE INTO automation VALUES(1,0);
             CREATE TABLE IF NOT EXISTS skipped_vk(event INTEGER PRIMARY KEY);
@@ -463,6 +464,8 @@ def close_case(db, case_id):
                       AND state IN ('pending','failed','sent')""", (case_id,))
         db.execute("""UPDATE outbox SET state='cancelled'
                       WHERE case_id=? AND event>0 AND state IN ('pending','failed')""", (case_id,))
+        db.execute("""DELETE FROM followup_batches WHERE outbox_id IN
+                      (SELECT id FROM outbox WHERE case_id=?)""", (case_id,))
     return bool(closed)
 
 
@@ -480,11 +483,7 @@ def case_card(db, case, peer, reason, current, is_update, group, lookup=None):
     elif lookup:
         title += " · ФИО родителя не указано"
     if is_update:
-        first = db.execute("SELECT body FROM events WHERE case_id=? ORDER BY id LIMIT 1", (case,)).fetchone()
-        if lookup and lookup.get("_opening"):
-            first = db.execute("SELECT body FROM events WHERE id=? AND peer=?", (lookup["_opening"],peer)).fetchone() or first
-        subject = f"\n\n💬 ИСХОДНЫЙ ВОПРОС\n\n— {first[0][:400]}" if first and first[0]!=current else ""
-        return f"{title}\n\n📩 НОВОЕ СООБЩЕНИЕ КЛИЕНТА\n\n— {current[:2500]}{subject}\n\n{dialog}"
+        return f"Дополнение к №{case}\n\n— {current[:3800]}"
     opening = db.execute("SELECT body FROM events WHERE id=?", (lookup["_opening"],)).fetchone() if lookup else None
     question = opening["body"] if opening else current
     sections = [title, f"🟠 Ожидает ответа специалиста\n{reason}", "💬 ВОПРОС КЛИЕНТА\n\n— " + question[:900]]
@@ -606,8 +605,21 @@ def handle_message(db, articles, event, peer, message, group, attachments=False,
     if opened and not handed_off:
         db.execute("""UPDATE outbox SET state='cancelled' WHERE case_id=? AND ack=1
                       AND channel IN ('max','local') AND state='failed'""", (case,))
-    enqueue(db, event, peer, handoff_channel,
-            case_card(db, case, peer, reason, message, bool(handed_off), group, lookup), not handed_off, case)
+    card = case_card(db, case, peer, reason, message, bool(handed_off), group, lookup)
+    if handed_off and handoff_channel == "max":
+        now = control.time.time()
+        pending = db.execute("""SELECT o.id,o.body FROM outbox o JOIN followup_batches b ON b.outbox_id=o.id
+            WHERE o.case_id=? AND o.peer=? AND o.state='pending' AND b.ready>?
+            ORDER BY o.id DESC LIMIT 1""", (case, peer, now)).fetchone()
+        if pending:
+            combined = pending["body"] + "\n\n— " + message
+            if len(combined) <= 3900:
+                db.execute("UPDATE outbox SET body=? WHERE id=?", (combined, pending["id"]))
+                return
+        enqueue(db, event, peer, "max", card, False, case)
+        db.execute("INSERT OR REPLACE INTO followup_batches VALUES(last_insert_rowid(),?)", (now + 5,))
+        return
+    enqueue(db, event, peer, handoff_channel, card, not handed_off, case)
 
 
 def set_auto_replies(db, peer, enabled):
@@ -704,14 +716,12 @@ class Delivery:
                     {"type": "callback", "text": "Отправить в ВК", "payload": f"send:{item['id']}"},
                     {"type": "callback", "text": "Отменить", "payload": f"discard:{item['id']}"},
                 ]]}}]
-            if item["channel"] == "max" and "case_id" in item.keys() and item["case_id"]:
+            if item["channel"] == "max" and "case_id" in item.keys() and item["case_id"] and "reply_mid" not in item.keys():
                 peer = item["peer"]
                 name = self.vk_profile_name(peer)
                 if name == "Имя профиля недоступно":
                     name = f"ВК id{peer}"
                 body = f"Обращение №{item['case_id']} · {name}\n" + body.partition("\n")[2]
-                if "reply_mid" in item.keys() and item["reply_mid"]:
-                    payload["link"] = {"type":"reply", "mid":item["reply_mid"]}
                 payload["attachments"] = [{
                     "type": "inline_keyboard",
                     "payload": {"buttons": [[{
@@ -734,6 +744,8 @@ class Delivery:
                 }]
                 payload["attachments"][0]["payload"]["buttons"].append(
                     [{"type":"callback","text":"Статус бота","payload":"bot:status"}])
+            if "reply_mid" in item.keys() and item["reply_mid"]:
+                payload["link"] = {"type":"reply", "mid":item["reply_mid"]}
             payload["text"] = body
             request = Request(MAX_URL + "?" + urlencode({"chat_id": self.max_chat,
                               "disable_link_preview": "true"}),
@@ -849,16 +861,19 @@ def add_context(path, item, delivery):
     return item
 
 
-def process_one(path, delivery):
+def process_one(path, delivery, *, batch=False):
     with database(path) as db:
         db.execute("BEGIN IMMEDIATE")
-        item = db.execute("SELECT * FROM outbox WHERE state='pending' ORDER BY id LIMIT 1").fetchone()
+        item = db.execute("""SELECT o.* FROM outbox o LEFT JOIN followup_batches b ON b.outbox_id=o.id
+            WHERE o.state='pending' AND (b.ready IS NULL OR b.ready<=? OR ?) ORDER BY o.id LIMIT 1""",
+            (control.time.time(), not batch)).fetchone()
         if item is None:
             return False
         if item["event"] > 0 and item["channel"] == "vk" and (control.paused(db) or auto_replies_paused(db, item["peer"])):
             db.execute("UPDATE outbox SET state='cancelled' WHERE id=?", (item["id"],))
             return True
         db.execute("UPDATE outbox SET state='sending' WHERE id=?", (item["id"],))
+        db.execute("DELETE FROM followup_batches WHERE outbox_id=?", (item["id"],))
         introduce = item["channel"] == "vk" and item["event"] > 0 and not db.execute(
             """SELECT 1 FROM outbox WHERE peer=? AND channel='vk' AND event>0 AND state='sent' LIMIT 1""",
             (item["peer"],),
@@ -868,9 +883,8 @@ def process_one(path, delivery):
             with database(path) as db:
                 original = db.execute("SELECT mid FROM max_cards WHERE case_id=? AND vk_peer=? AND chat_id=? ORDER BY rowid LIMIT 1",
                     (item["case_id"],item["peer"],getattr(delivery,"max_chat",None))).fetchone()
-            if original:
-                item = dict(item, reply_mid=original[0])
-        if item["channel"] == "max" and item["case_id"] and isinstance(delivery, Delivery):
+            item = dict(item, reply_mid=original[0] if original else None)
+        if item["channel"] == "max" and item["case_id"] and item["ack"] and isinstance(delivery, Delivery):
             try:
                 item = add_context(path, item, delivery)
             except (KeyError, TypeError, ValueError, OSError, RuntimeError, AttributeError, OverflowError):
@@ -923,7 +937,7 @@ def worker(path, delivery, stop):
     while not stop.is_set():
         try:
             control.last_worker = control.time.monotonic()
-            stop.wait(0.6 if process_one(path, delivery) else 0.35)
+            stop.wait(0.6 if process_one(path, delivery, batch=True) else 0.35)
         except sqlite3.Error as exc:
             print(f"Ошибка очереди: {type(exc).__name__}", flush=True)
             stop.wait(2)

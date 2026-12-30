@@ -35,12 +35,41 @@ class MaxReplyTests(unittest.TestCase):
             self.assertIn("Альбомов всего три",body)
         for i,t in enumerate(("Да","Спасибо большое","Окей","Поняла, благодарю вас","👍🏻","Второй день был, категория С, 2018 года"),11):
             bot.accept(self.path,kb,i,42,t,123)
-            with patch("bot.request_json",side_effect=[{"response":{"items":[]}},profile,{"message":{"body":{"mid":str(i)}}}]) as api:
+            with patch("bot.request_json",side_effect=[{"message":{"body":{"mid":str(i)}}}]) as api:
                 while bot.process_one(self.path,self.delivery): pass
-                payload=json.loads(api.call_args_list[2].args[0].data)
+                payload=json.loads(api.call_args_list[0].args[0].data)
                 self.assertEqual(payload["link"],{"type":"reply","mid":"orig"})
                 self.assertIn(t,payload["text"])
-                self.assertEqual(api.call_count,3)
+                self.assertEqual(api.call_count,1)
+                self.assertNotIn("attachments", payload)
+
+    def test_batch(self):
+        self.add_case()
+        kb = bot.read_kb()
+        for i, text in enumerate(("На почте письма нет", "Спасибо 😊"), 2):
+            bot.accept(self.path, kb, i, 42, text, 123)
+        with bot.database(self.path) as db:
+            rows = db.execute("SELECT case_id,body FROM outbox WHERE channel='max' ORDER BY id").fetchall()
+            self.assertEqual([r[0] for r in rows], [1,1])
+            self.assertIn("На почте письма нет", rows[1][1])
+            self.assertIn("Спасибо 😊", rows[1][1])
+            db.execute("UPDATE outbox SET state='sent' WHERE ack=1")
+        self.assertFalse(bot.process_one(self.path,self.delivery,batch=True))
+        with bot.database(self.path) as db:
+            db.execute("UPDATE followup_batches SET ready=0")
+        with patch("bot.request_json",return_value={"message":{"body":{"mid":"new"}}}):
+            self.assertTrue(bot.process_one(self.path,self.delivery,batch=True))
+
+    def test_close_before_batch(self):
+        self.add_case()
+        bot.accept(self.path, bot.read_kb(), 2, 42, "Спасибо", 123)
+        with bot.database(self.path) as db:
+            self.assertTrue(bot.close_case(db, 1))
+            self.assertFalse(db.execute("SELECT 1 FROM followup_batches").fetchone())
+        self.assertFalse(bot.process_one(self.path, self.delivery))
+
+    def test_price(self):
+        self.assertIn("в корзине Wfolio", str(bot.route("Добрый день! Подскажите, пожалуйста, стоимость снимка с награждения?", bot.read_kb())))
 
     def add_case(self):
         bot.accept(self.path, bot.read_kb(), 1, 42, "Прошу помочь с необычным вопросом.", 123)
