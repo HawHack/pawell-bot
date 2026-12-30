@@ -1,4 +1,4 @@
-PAWELL VK + MAX 5.1.2 | Ubuntu
+PAWELL VK + MAX 5.1.3 | Ubuntu
 Повторная установка
 1. Остановите действующий процесс бота. Если служба называется pawell-bot, используйте sudo systemctl stop pawell-bot
 2. Сохраните копию всей папки /opt/bot/pawell-bot в отдельном защищённом месте.

@@ -56,7 +56,7 @@ def command(db, chat, msg):
         issues = problems()
         health = "Нет свежего подтверждения: " + ", ".join(issues) if issues else "ВК, очередь и API MAX на связи."
         count = db.execute("SELECT count(*) FROM cases WHERE open=1").fetchone()[0]
-        text = f"PAWELL · 5.1.2\n{mode}\n{health}\nОткрыто обращений: {count}\n/pause · /resume · /status"
+        text = f"PAWELL · 5.1.3\n{mode}\n{health}\nОткрыто обращений: {count}\n/pause · /resume · /status"
     bot.enqueue(db, 0, 0, "max", text)
     return True
 

@@ -39,6 +39,30 @@ class PilotTests(unittest.TestCase):
         while bot.process_one(self.db, self.delivery):
             pass
 
+    def test_ready_form(self):
+        question = "Здравствуйте. Фото готовы?"
+        self.push(1,question)
+        self.drain()
+        self.assertEqual([x["channel"] for x in self.delivery.sent],["vk"])
+        self.assertEqual(self.delivery.sent[0]["body"],bot.lookup_prompt(bot.LOOKUP_REQUIRED))
+        self.push(2,"1. Тестова Анна\n2. Кубок города\n3. qa@example.test")
+        self.drain()
+        self.assertEqual(self.delivery.sent[-1]["body"],bot.lookup_prompt(("phone",)))
+        self.push(3,"+79000000000")
+        self.drain()
+        self.assertEqual([x["channel"] for x in self.delivery.sent],["vk","vk","max","vk"])
+        self.assertIn(question,self.delivery.sent[-2]["body"])
+        self.assertEqual(self.delivery.sent[-1]["body"],bot.ACK)
+
+    def test_ready_variants(self):
+        for q in ("А видео уже готово?", "Готовы ли фотографии?", "Фото и видео ещё не готовы?",
+                  "От 27 го ноября фото еще не готовы?", "Ссылка все равно не пришла",
+                  "Письмо так и не пришло", "Где наши фото?", "Съёмка готова?", "Видео без звука"):
+            self.assertIn(bot.route(q,self.kb)[1],bot.ORDER_REASONS,q)
+        for q in ("Когда будут готовы фотографии?", "Не пришла ссылка на почту",
+                  "Как заказать фото?", "Фото с награждения готовы?", "Какие сроки готовности фото?"):
+            self.assertEqual(bot.route(q,self.kb)[0],"vk",q)
+
     def test_short_form_handoff(self):
         self.push(1,"Хочу возврат")
         self.drain()

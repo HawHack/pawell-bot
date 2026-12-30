@@ -324,11 +324,30 @@ GALLERY_ISSUE = re.compile(
 )
 
 
+def order_check(text):
+    text = " ".join(text.casefold().replace("ё", "е").split())
+    if GALLERY_SOURCE.search(text) or re.search(r"\bофп\b|трансляц|эфир|расписани|стартов\w* спис", text):
+        return False
+    if any(topic == "status" and index == 1 and re.search(pattern, text)
+           for pattern, topic, index in RULES):
+        return False
+    media = re.search(r"\b(?:фото(?:графи\w*|чки|чек|к)?|фотк\w*|снимк\w*|видео\w*|материал\w*|съемк\w*|ролик\w*|заказ\w*)\b", text)
+    if media and re.search(r"\bготов(?:о|а|ы|ые)?\b|\bготовность\b", text):
+        if not re.search(r"\b(?:когда|будут|будет|срок\w*|через сколько|буду|будем|готов[аы] (?:ли вы|заказать|оплатить|купить)|вы готовы|я готова)\b", text):
+            return True
+    if re.search(r"\b(?:ссылк\w*|письм\w*|почт\w*)\b", text):
+        if re.search(r"все равно|до сих пор|так и не|по-прежнему|снова не|в спаме нет|повторно", text):
+            return True
+    return bool(media and re.search(r"где (?:же )?(?:мои|наши|мое|наше)|так и не (?:получ|приш)|до сих пор нет|не могу скачать|без звука|нет звука", text))
+
+
 def route(message, articles):
     kind = social_kind(message)
     if kind:
         return "vk", SOCIAL_REPLIES[kind]
     normalized = " ".join(message.lower().split())
+    if order_check(message) and not re.search(r"возврат|верн\w* деньги|чуж\w* (?:фото|видео)", normalized):
+        return "max", "Проверка заявки или материалов"
     waiting = WAITING.search(message)
     if waiting and (ORDER_CONTEXT.search(message) or ORDER_LOCATION.search(message) or lookup_identity(message)):
         return "max", WAIT_REASON

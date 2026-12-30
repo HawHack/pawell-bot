@@ -160,7 +160,7 @@ def main():
         if max_request(delivery, f"/chats/{delivery.max_chat}/members/me").get("is_admin") is not True:
             raise RuntimeError("Бот MAX должен быть администратором рабочего чата")
         server = vk.server(group)
-        print(f"PAWELL 5.1.2 · ВК · {community['name']} · ID {group}. Доступ к MAX подтверждён.", flush=True)
+        print(f"PAWELL 5.1.3 · ВК · {community['name']} · ID {group}. Доступ к MAX подтверждён.", flush=True)
         if args.action == "check":
             return
         articles = bot.read_kb()
